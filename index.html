@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MDT Synthesizer - Geohash Coverage</title>
+  
+  <!-- Tailwind from CDN -->
+  <script src="https://cdn.tailwindcss.com/3.3.0"></script>
+  
+  <!-- Favicon -->
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📡</text></svg>">
+  
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  
+  <style>
+    #map { 
+      height: calc(100vh - 64px); 
+      width: calc(100vw - 400px); /* Increased from 320px to 400px */
+    }
+    .loading {
+      display: none; 
+      position: fixed; 
+      top: 50%; 
+      left: 50%;
+      transform: translate(-50%, -50%); 
+      z-index: 10000;
+      background: white; 
+      padding: 30px; 
+      border-radius: 10px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.2);
+    }
+    .spinner {
+      border: 5px solid #f3f3f3; 
+      border-top: 5px solid #3b82f6;
+      border-radius: 50%; 
+      width: 50px; 
+      height: 50px;
+      animation: spin 1s linear infinite; 
+      margin: 0 auto;
+    }
+    @keyframes spin { 
+      100% { transform: rotate(360deg); } 
+    }
+    .geohash-rect {
+      transition: opacity 0.3s;
+    }
+    .geohash-rect:hover {
+      opacity: 0.9;
+    }
+    .cell-marker {
+      cursor: pointer;
+    }
+    /* Custom darker blue shades */
+    .bg-blue-50-darker {
+      background-color: #e0f2fe; /* Darker than default blue-50 (#eff6ff) */
+    }
+    .bg-green-50-darker {
+      background-color: #dcfce7; /* Darker than default green-50 (#f0fdf4) */
+    }
+    .legend-color-box {
+      width: 20px;
+      height: 20px;
+      border: 2px solid #333;
+      border-radius: 4px;
+      margin-right: 8px;
+    }
+  </style>
+</head>
+<body class="bg-slate-100">
+
+<div id="loading" class="loading">
+  <div class="spinner"></div>
+  <p class="text-center mt-4 font-semibold">Loading...</p>
+</div>
+
+<div class="h-16 bg-gray-800 flex items-center justify-between px-6">
+  <h1 class="text-white text-xl font-bold flex items-center gap-2">
+    <span>📡</span><span>MDT Synthesizer - Geohash Coverage</span>
+  </h1>
+  <div class="flex gap-3">
+    <button onclick="testConnection()" 
+      class="bg-green-600 hover:bg-green-700 text-white px-3 py-1.5 rounded text-sm">
+      Test Connection
+    </button>
+  </div>
+</div>
+
+<div id="map"></div>
+
+<!-- Increased panel width from w-[320px] to w-[400px] -->
+<div class="fixed top-16 right-0 h-[calc(100vh-64px)] w-[400px] bg-white shadow-xl p-6 z-[1000] overflow-y-auto">
+  
+  <h2 class="text-xl font-bold text-gray-800 mb-4">📡 Cell Parameters</h2>
+  
+  <div class="mb-4 p-3 bg-blue-50-darker rounded border border-blue-200">
+    <p class="text-sm font-semibold text-gray-700 mb-2">Selected Cell:</p>
+    <p id="selectedCellInfo" class="text-sm text-gray-600">Click a marker on the map to select</p>
+  </div>
+  
+  <div class="mb-4 p-3 bg-blue-50-darker rounded border border-blue-200">
+    <label class="text-sm font-semibold text-gray-700">Cell ID</label>
+    <input id="cellId" type="text" placeholder="Click marker or enter manually" 
+      class="border border-blue-300 rounded px-3 py-2 w-full mt-1 bg-white" readonly />
+  </div>
+
+  <div class="mb-4 p-3 bg-blue-50-darker rounded border border-blue-200">
+    <label class="text-sm font-semibold text-gray-700">Latitude</label>
+    <input id="lat" type="number" step="0.000001" placeholder="Will auto-fill from marker"
+      class="border border-blue-300 rounded px-3 py-2 w-full mt-1 bg-white" />
+  </div>
+
+  <div class="mb-4 p-3 bg-blue-50-darker rounded border border-blue-200">
+    <label class="text-sm font-semibold text-gray-700">Longitude</label>
+    <input id="lng" type="number" step="0.000001" placeholder="Will auto-fill from marker"
+      class="border border-blue-300 rounded px-3 py-2 w-full mt-1 bg-white" />
+  </div>
+
+  <div class="mb-4 p-3 bg-green-50-darker rounded border border-green-200">
+    <label class="text-sm font-semibold text-gray-700">Antenna Height (m)</label>
+    <input id="height" type="number" placeholder="e.g., 30"
+      class="border border-green-300 rounded px-3 py-2 w-full mt-1 bg-white" />
+  </div>
+
+  <div class="mb-4 p-3 bg-green-50-darker rounded border border-green-200">
+    <label class="text-sm font-semibold text-gray-700">Azimuth (°)</label>
+    <input id="azimuth" type="number" placeholder="e.g., 45"
+      class="border border-green-300 rounded px-3 py-2 w-full mt-1 bg-white" />
+  </div>
+
+  <div class="mb-4 p-3 bg-green-50-darker rounded border border-green-200">
+    <label class="text-sm font-semibold text-gray-700">Tilt (°)</label>
+    <input id="tilt" type="number" placeholder="e.g., 5"
+      class="border border-green-300 rounded px-3 py-2 w-full mt-1 bg-white" />
+  </div>
+
+  <div class="mb-4 p-3 bg-green-50-darker rounded border border-green-200">
+    <label class="text-sm font-semibold text-gray-700">Downlink Frequency (MHz)</label>
+    <select id="earfcn"
+      class="border border-green-300 rounded px-3 py-2 w-full mt-1 bg-white">
+      <option value="525">525</option>
+      <option value="1650" selected>1650</option>
+      <option value="3750">3750</option>
+    </select>
+  </div>
+
+  <button onclick="generatePredictions()" 
+    class="bg-purple-600 hover:bg-purple-700 text-white py-3 rounded w-full font-bold text-lg mb-3 shadow-md hover:shadow-lg transition-shadow">
+    Generate Geohash Coverage
+  </button>
+
+  <div class="flex gap-2 mb-3">
+    <button onclick="resetSelectedCell()" 
+      class="bg-gray-600 hover:bg-gray-700 text-white py-2 rounded w-1/2 font-semibold shadow hover:shadow-md transition-shadow">
+      Clear Cell
+    </button>
+    <button onclick="resetAll()" 
+      class="bg-red-600 hover:bg-red-700 text-white py-2 rounded w-1/2 font-semibold shadow hover:shadow-md transition-shadow">
+      Reset All
+    </button>
+  </div>
+
+  <!-- Updated Geohash Legend with borders -->
+  <div class="mt-5 p-4 bg-gray-50 rounded border border-gray-300 shadow-sm">
+    <p class="font-bold text-sm mb-3 text-gray-800">Geohash Legend:</p>
+    <div class="space-y-2 text-sm">
+      <div class="flex items-center gap-3 p-2 bg-gray-100 rounded">
+        <div class="legend-color-box" style="background-color: #16a34a; border-color: #0d5c2c;"></div>
+        <span class="font-medium">Excellent (> -65 dBm)</span>
+      </div>
+      <div class="flex items-center gap-3 p-2 bg-gray-100 rounded">
+        <div class="legend-color-box" style="background-color: #ca8a04; border-color: #854d0e;"></div>
+        <span class="font-medium">Good (-75 to -65 dBm)</span>
+      </div>
+      <div class="flex items-center gap-3 p-2 bg-gray-100 rounded">
+        <div class="legend-color-box" style="background-color: #ea580c; border-color: #9a3412;"></div>
+        <span class="font-medium">Fair (-85 to -75 dBm)</span>
+      </div>
+      <div class="flex items-center gap-3 p-2 bg-gray-100 rounded">
+        <div class="legend-color-box" style="background-color: #dc2626; border-color: #991b1b;"></div>
+        <span class="font-medium">Poor (< -85 dBm)</span>
+      </div>
+    </div>
+    <p class="mt-3 text-xs text-gray-600 pt-3 border-t border-gray-300">
+      Each rectangle represents a geohash area with predicted signal strength.
+      Click on any rectangle to view detailed metrics.
+    </p>
+  </div>
+
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// ----- CONFIG -----
+const API_BASE = "http://localhost:8082";
+
+// ----- MAP INITIALIZATION -----
+const map = L.map("map").setView([6.9271, 79.8612], 13);
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png").addTo(map);
+
+// ----- CELL DATA (Initially loaded from API or default) -----
+let cells = [
+  // New cells only (S001-S080) - UPDATED
+  {cellId: 'S001', lat: 6.9271, lng: 79.8612},
+  {cellId: 'S002', lat: 6.9069, lng: 79.8707},
+  {cellId: 'S003', lat: 7.2906, lng: 80.6337},
+  {cellId: 'S004', lat: 6.8018, lng: 79.9224},
+  {cellId: 'S005', lat: 7.092, lng: 79.994},
+  {cellId: 'S006', lat: 6.977, lng: 80.764},
+  {cellId: 'S007', lat: 7.9403, lng: 81.0188},
+  {cellId: 'S008', lat: 8.5867, lng: 81.2152},
+  {cellId: 'S009', lat: 6.2698, lng: 80.039},
+  {cellId: 'S010', lat: 9.6626, lng: 80.0109},
+  {cellId: 'S011', lat: 6.933, lng: 79.85},
+  {cellId: 'S012', lat: 6.865, lng: 79.902},
+  {cellId: 'S013', lat: 7.002, lng: 79.95},
+  {cellId: 'S014', lat: 6.991, lng: 80.048},
+  {cellId: 'S015', lat: 7.083, lng: 80.01},
+  {cellId: 'S016', lat: 7.5, lng: 80.36},
+  {cellId: 'S017', lat: 7.72, lng: 80.07},
+  {cellId: 'S018', lat: 8.1, lng: 80.4},
+  {cellId: 'S019', lat: 6.97, lng: 80.22},
+  {cellId: 'S020', lat: 6.8, lng: 80.12},
+  {cellId: 'S021', lat: 6.88, lng: 81.35},
+  {cellId: 'S022', lat: 7.4, lng: 81.83},
+  {cellId: 'S023', lat: 7.73, lng: 81.68},
+  {cellId: 'S024', lat: 8.03, lng: 80.79},
+  {cellId: 'S025', lat: 8.97, lng: 79.93},
+  {cellId: 'S026', lat: 9.27, lng: 80.71},
+  {cellId: 'S027', lat: 6.045, lng: 80.217},
+  {cellId: 'S028', lat: 6.118, lng: 80.183},
+  {cellId: 'S029', lat: 6.2, lng: 80.1},
+  {cellId: 'S030', lat: 6.13, lng: 81.12},
+  {cellId: 'S031', lat: 7.94, lng: 80.76},
+  {cellId: 'S032', lat: 6.98, lng: 80.48},
+  {cellId: 'S033', lat: 7.25, lng: 80.43},
+  {cellId: 'S034', lat: 7.38, lng: 80.67},
+  {cellId: 'S035', lat: 6.75, lng: 80.95},
+  {cellId: 'S036', lat: 6.68, lng: 80.4},
+  {cellId: 'S037', lat: 6.67, lng: 80.01},
+  {cellId: 'S038', lat: 7.93, lng: 79.83},
+  {cellId: 'S039', lat: 8.35, lng: 80.5},
+  {cellId: 'S040', lat: 7.0, lng: 80.35},
+  {cellId: 'S041', lat: 6.872, lng: 79.943},
+  {cellId: 'S042', lat: 6.915, lng: 79.888},
+  {cellId: 'S043', lat: 7.125, lng: 79.982},
+  {cellId: 'S044', lat: 7.235, lng: 80.115},
+  {cellId: 'S045', lat: 7.365, lng: 80.225},
+  {cellId: 'S046', lat: 7.49, lng: 80.335},
+  {cellId: 'S047', lat: 7.615, lng: 80.445},
+  {cellId: 'S048', lat: 7.74, lng: 80.555},
+  {cellId: 'S049', lat: 6.985, lng: 80.225},
+  {cellId: 'S050', lat: 6.815, lng: 80.185},
+  {cellId: 'S051', lat: 6.925, lng: 81.115},
+  {cellId: 'S052', lat: 7.225, lng: 81.425},
+  {cellId: 'S053', lat: 7.525, lng: 81.725},
+  {cellId: 'S054', lat: 7.825, lng: 81.025},
+  {cellId: 'S055', lat: 8.125, lng: 80.825},
+  {cellId: 'S056', lat: 8.425, lng: 80.625},
+  {cellId: 'S057', lat: 6.045, lng: 80.255},
+  {cellId: 'S058', lat: 6.095, lng: 80.295},
+  {cellId: 'S059', lat: 6.165, lng: 80.215},
+  {cellId: 'S060', lat: 6.205, lng: 81.045},
+  {cellId: 'S061', lat: 7.845, lng: 80.775},
+  {cellId: 'S062', lat: 6.955, lng: 80.555},
+  {cellId: 'S063', lat: 7.185, lng: 80.465},
+  {cellId: 'S064', lat: 7.355, lng: 80.595},
+  {cellId: 'S065', lat: 6.785, lng: 80.875},
+  {cellId: 'S066', lat: 6.655, lng: 80.345},
+  {cellId: 'S067', lat: 6.675, lng: 80.095},
+  {cellId: 'S068', lat: 7.905, lng: 79.885},
+  {cellId: 'S069', lat: 8.205, lng: 80.445},
+  {cellId: 'S070', lat: 6.985, lng: 80.305},
+  {cellId: 'S071', lat: 7.305, lng: 80.655},
+  {cellId: 'S072', lat: 6.915, lng: 79.935},
+  {cellId: 'S073', lat: 7.055, lng: 80.015},
+  {cellId: 'S074', lat: 7.105, lng: 80.225},
+  {cellId: 'S075', lat: 7.515, lng: 80.475},
+  {cellId: 'S076', lat: 7.695, lng: 80.215},
+  {cellId: 'S077', lat: 8.045, lng: 80.695},
+  {cellId: 'S078', lat: 8.255, lng: 80.985},
+  {cellId: 'S079', lat: 8.755, lng: 80.125},
+  {cellId: 'S080', lat: 9.155, lng: 80.565}
+];
+
+// ----- STATE -----
+let geohashLayers = [];
+let siteMarker = null;
+let cellMarkers = [];
+let selectedCell = null;
+
+// ----- HELPER FUNCTIONS -----
+function geohashToBounds(geohash) {
+  // Lightweight geohash bbox decoder (avoids external dependency)
+  const base32 = "0123456789bcdefghjkmnpqrstuvwxyz";
+  let evenBit = true;
+  let latInterval = [-90.0, 90.0];
+  let lonInterval = [-180.0, 180.0];
+
+  for (const ch of geohash.toLowerCase()) {
+    const cd = base32.indexOf(ch);
+    if (cd === -1) break;
+
+    for (const mask of [16, 8, 4, 2, 1]) {
+      if (evenBit) {
+        const mid = (lonInterval[0] + lonInterval[1]) / 2;
+        if (cd & mask) lonInterval[0] = mid;
+        else lonInterval[1] = mid;
+      } else {
+        const mid = (latInterval[0] + latInterval[1]) / 2;
+        if (cd & mask) latInterval[0] = mid;
+        else latInterval[1] = mid;
+      }
+      evenBit = !evenBit;
+    }
+  }
+
+  const [south, north] = latInterval;
+  const [west, east] = lonInterval;
+  return [
+    [south, west],
+    [north, east]
+  ];
+}
+
+function inflateBounds(bounds, factor = 1.5) {
+  // Expand the rectangle around its center to make geohash boxes appear larger
+  const [[south, west], [north, east]] = bounds;
+  const latCenter = (south + north) / 2;
+  const lngCenter = (west + east) / 2;
+  const latHalf = (north - south) * factor / 2;
+  const lngHalf = (east - west) * factor / 2;
+  const newSouth = Math.max(-90, latCenter - latHalf);
+  const newNorth = Math.min(90, latCenter + latHalf);
+  const newWest = lngCenter - lngHalf;
+  const newEast = lngCenter + lngHalf;
+  return [
+    [newSouth, newWest],
+    [newNorth, newEast]
+  ];
+}
+
+function rsrpToColor(rsrp) {
+  // Simple darker color scheme
+  if (rsrp > -65) return '#16a34a';  // Darker Green
+  if (rsrp > -75) return '#ca8a04';  // Darker Yellow/Amber
+  if (rsrp > -85) return '#ea580c';  // Darker Orange
+  return '#dc2626';                   // Darker Red
+}
+
+function createCellMarker(cell) {
+  // Create custom icon with location pin
+  const icon = L.divIcon({
+    html: `
+      <div style="
+        position: relative;
+        width: 33px;
+        height: 43px;
+        cursor: pointer;
+      ">
+        <!-- Location pin SVG -->
+        <svg xmlns="http://www.w3.org/2000/svg" 
+          viewBox="0 0 24 24" 
+          fill="#5271eb"  <!-- Darker blue -->
+          stroke="#ffffff"
+          stroke-width="1.5"
+          style="
+            width: 33px;
+            height: 43px;
+            filter: drop-shadow(0px 2px 3px rgba(0,0,0,0.3));
+          ">
+          <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/>
+        </svg>
+        <!-- Cell ID badge -->
+        <div style="
+          position: absolute;
+          top: -8px;
+          right: -8px;
+          background: #dc3b3b;  <!-- Darker red -->
+          color: white;
+          border-radius: 50%;
+          width: 25px;
+          height: 25px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 10px;
+          font-weight: bold;
+          border: 2px solid white;
+          box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+        ">
+          ${cell.cellId.replace('Cell_', '').replace('S', '')}
+        </div>
+      </div>
+    `,
+    className: 'cell-marker',
+    iconSize: [30, 40],
+    iconAnchor: [15, 40]
+  });
+
+  const marker = L.marker([cell.lat, cell.lng], { icon })
+    .addTo(map)
+    .bindPopup(`
+      <div class="p-3 min-w-[220px] bg-white rounded-lg shadow-lg">
+        <div class="flex items-center gap-2 mb-3">
+          <div class="w-3 h-3 bg-blue-600 rounded-full"></div>
+          <b class="text-blue-700">${cell.cellId}</b>
+        </div>
+        <div class="space-y-1 text-sm">
+          <p><span class="font-semibold"> Location:</span><br>${cell.lat.toFixed(6)}, ${cell.lng.toFixed(6)}</p>
+          ${cell.hasOwnProperty('height') ? `<p><span class="font-semibold">📏 Height:</span> ${cell.height}m</p>` : ''}
+          ${cell.hasOwnProperty('azimuth') ? `<p><span class="font-semibold">🧭 Azimuth:</span> ${cell.azimuth}°</p>` : ''}
+        </div>
+        <button onclick="window.selectCellFromPopup('${cell.cellId}')" 
+          class="mt-3 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded w-full font-semibold text-sm transition-colors shadow hover:shadow-md">
+           Select This Cell
+        </button>
+      </div>
+    `);
+
+  // Add click event
+  marker.on('click', function() {
+    selectCell(cell);
+  });
+
+  return marker;
+}
+
+function loadAllCells() {
+  // Clear existing markers
+  cellMarkers.forEach(marker => map.removeLayer(marker));
+  cellMarkers = [];
+
+  // Create markers for all cells
+  cells.forEach(cell => {
+    const marker = createCellMarker(cell);
+    cellMarkers.push(marker);
+  });
+
+  console.log(`✅ Loaded ${cellMarkers.length} cell markers`);
+}
+
+function selectCell(cell) {
+  selectedCell = cell;
+  
+  // Update UI
+  const siteInfo = cell.site || cell.description || cell.cellId;
+  document.getElementById('selectedCellInfo').innerHTML = `
+    <b>${cell.cellId}</b> - ${siteInfo}<br>
+    <span class="text-xs text-gray-500">Click to clear or select another</span>
+  `;
+  
+  // Fill form fields with existing values ONLY (no defaults)
+  document.getElementById('cellId').value = cell.cellId;
+  document.getElementById('lat').value = cell.lat;
+  document.getElementById('lng').value = cell.lng;
+  
+  // Only set values if they exist in the cell object
+  document.getElementById('height').value = cell.hasOwnProperty('height') ? cell.height : '';
+  document.getElementById('azimuth').value = cell.hasOwnProperty('azimuth') ? cell.azimuth : '';
+  document.getElementById('tilt').value = cell.hasOwnProperty('tilt') ? cell.tilt : '';
+  document.getElementById('earfcn').value = cell.hasOwnProperty('EARFCN_DL') ? cell.EARFCN_DL : (cell.hasOwnProperty('earfcn') ? cell.earfcn : '');
+  
+  // Pan to cell
+  map.setView([cell.lat, cell.lng], 13);
+  
+  console.log(`✅ Selected cell: ${cell.cellId}`);
+}
+
+// Make this function available globally for popup buttons
+window.selectCellFromPopup = function(cellId) {
+  const cell = cells.find(c => c.cellId === cellId);
+  if (cell) {
+    selectCell(cell);
+  }
+};
+
+function resetSelectedCell() {
+  selectedCell = null;
+  document.getElementById('selectedCellInfo').innerText = 'Click a marker on the map to select';
+  
+  // Clear ALL fields including defaults
+  document.getElementById('cellId').value = '';
+  document.getElementById('lat').value = '';
+  document.getElementById('lng').value = '';
+  document.getElementById('height').value = '';
+  document.getElementById('azimuth').value = '';
+  document.getElementById('tilt').value = '';
+  document.getElementById('earfcn').value = '';
+  
+  console.log('✅ Cleared selected cell');
+}
+
+function loadSampleCell(cellName) {
+  const cell = cells.find(c => c.cellId === cellName);
+  if (cell) {
+    selectCell(cell);
+  } else {
+    alert(`Cell ${cellName} not found in sample data`);
+  }
+}
+
+// ----- TEST CONNECTION -----
+async function testConnection() {
+  // Use the first cell as a lightweight probe payload
+  const probeCell = cells[0] || { cellId: 'TEST', lat: 6.9271, lng: 79.8612 };
+  const payload = {
+    cell_id: probeCell.cellId,
+    site_latitude: probeCell.lat,
+    site_longitude: probeCell.lng,
+    azimuth: 45,
+    tilt: 5,
+    antenna_height: 30,
+    EARFCN_DL: 1650
+  };
+
+  try {
+    console.log(`Testing connection to: ${API_BASE}/predict-footprint`);
+    document.getElementById("loading").style.display = "block";
+    
+    const response = await fetch(`${API_BASE}/predict-footprint`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+    }
+    
+    const data = await response.json();
+    
+    alert(`✅ Connection successful!\n\nResponse contained ${data.points?.length || 0} points for test payload.`);
+    console.log("API Response:", data);
+  } catch (error) {
+    console.error("Connection error:", error);
+    alert(`❌ Connection failed!\n\nError: ${error}\n\nTest in browser:\n${API_BASE}/predict-footprint`);
+  } finally {
+    document.getElementById("loading").style.display = "none";
+  }
+}
+
+// ----- GENERATE PREDICTIONS -----
+async function generatePredictions() {
+  if (!selectedCell) {
+    alert("❌ Please select a cell first! Click on a marker on the map.");
+    return;
+  }
+
+  const cellId = document.getElementById("cellId").value.trim();
+  const lat = parseFloat(document.getElementById("lat").value);
+  const lng = parseFloat(document.getElementById("lng").value);
+  const height = document.getElementById("height").value.trim();
+  const azimuth = document.getElementById("azimuth").value.trim();
+  const tilt = document.getElementById("tilt").value.trim();
+  const earfcn = document.getElementById("earfcn").value.trim();
+
+  if (!cellId || isNaN(lat) || isNaN(lng)) {
+    alert("❌ Please fill at least Cell ID, Latitude, and Longitude!");
+    return;
+  }
+
+  // Check if optional fields are filled
+  if (!height || !azimuth || !tilt || !earfcn) {
+    if (!confirm("⚠️ Some parameters are empty (Height, Azimuth, Tilt, EARFCN).\n\nDo you want to continue with default values?\n\nHeight: 30m\nAzimuth: 45°\nTilt: 5°\nEARFCN_DL: 1650")) {
+      return;
+    }
+  }
+
+  // Prepare request data
+  const requestData = {
+    cell_id: cellId,
+    site_latitude: lat,
+    site_longitude: lng,
+    azimuth: azimuth ? parseInt(azimuth, 10) : 45,
+    tilt: tilt ? parseInt(tilt, 10) : 5,
+    antenna_height: height ? parseInt(height, 10) : 30,
+    EARFCN_DL: earfcn ? parseInt(earfcn, 10) : 1650
+  };
+
+  document.getElementById("loading").style.display = "block";
+
+  // Clear old layers
+  geohashLayers.forEach(layer => map.removeLayer(layer));
+  geohashLayers = [];
+  if (siteMarker) map.removeLayer(siteMarker);
+
+  try {
+    console.log("Sending request to API:", requestData);
+    
+    const response = await fetch(`${API_BASE}/predict-footprint`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(requestData)
+    });
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+    }
+
+    const result = await response.json();
+    console.log("API Response:", result);
+
+    // Add site marker with darker color
+    siteMarker = L.marker([lat, lng], {
+      icon: L.icon({
+        iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-red.png',
+        iconSize: [30, 46],  // Slightly larger
+        iconAnchor: [15, 46],
+        popupAnchor: [1, -34]
+      })
+    }).addTo(map).bindPopup(`
+      <div class="p-3 min-w-[240px] bg-white rounded-lg shadow-lg">
+        <div class="flex items-center gap-2 mb-3">
+          <div class="w-3 h-3 bg-red-600 rounded-full"></div>
+          <b class="text-red-700 text-lg">${cellId}</b>
+        </div>
+        <div class="space-y-1 text-sm">
+          <p><span class="font-semibold"> Cell Site:</span></p>
+          <p>Lat: ${lat.toFixed(6)}<br>Lng: ${lng.toFixed(6)}</p>
+          <p><span class="font-semibold"> Parameters:</span></p>
+          <p>Height: ${requestData.height}m<br>
+             Azimuth: ${requestData.azimuth}°<br>
+             Tilt: ${requestData.tilt}°<br>
+             EARFCN: ${requestData.EARFCN_DL}</p>
+        </div>
+      </div>
+    `);
+
+    // Add geohash rectangles
+    if (result.points && Array.isArray(result.points)) {
+      result.points.forEach(point => {
+        const color = rsrpToColor(point.rsrp);
+        
+        // Create rectangle for geohash bounds (inflated for visibility)
+        const bounds = geohashToBounds(point.Geohash);
+        
+        const rect = L.rectangle(bounds, {
+          stroke: false,          // remove outline
+          fillColor: color,
+          fillOpacity: 0.7,
+          className: 'geohash-rect'
+        }).addTo(map);
+        
+        // Add popup with details
+        rect.bindPopup(`
+          <div class="p-3 min-w-[220px] bg-white rounded-lg shadow-lg">
+            <div class="space-y-2">
+              <p><span class="font-semibold"> Cell:</span> ${cellId}</p>
+              <p><span class="font-semibold"> Geohash:</span> ${point.Geohash}</p>
+              <div class="flex items-center gap-2">
+                <div class="w-4 h-4 rounded" style="background-color: ${color}; border: 1px solid #333;"></div>
+                <p><span class="font-semibold"> RSRP:</span> ${point.rsrp.toFixed(1)} dBm</p>
+              </div>
+              ${point.rsrq ? `<p><span class="font-semibold"> RSRQ:</span> ${point.rsrq.toFixed(1)} dB</p>` : ''}
+              <p><span class="font-semibold"> Center:</span><br>${point.lat.toFixed(6)}, ${point.lng.toFixed(6)}</p>
+            </div>
+          </div>
+        `);
+        
+        geohashLayers.push(rect);
+      });
+    }
+
+    // Fit map to show all geohashes
+    if (geohashLayers.length > 0) {
+      const group = new L.FeatureGroup(geohashLayers);
+      map.fitBounds(group.getBounds().pad(0.1));
+    } else {
+      map.setView([lat, lng], 13);
+    }
+    
+    alert(`✅ Success! Generated ${result.points?.length || 0} geohash predictions for ${cellId}`);
+    console.log(`Displaying ${geohashLayers.length} geohash rectangles`);
+
+  } catch (error) {
+    console.error("Prediction error:", error);
+    alert(`❌ Error: ${error.message}\n\nCheck console for details.`);
+  } finally {
+    document.getElementById("loading").style.display = "none";
+  }
+}
+
+// ----- RESET ALL -----
+function resetAll() {
+  resetSelectedCell();
+  
+  geohashLayers.forEach(layer => map.removeLayer(layer));
+  geohashLayers = [];
+  if (siteMarker) map.removeLayer(siteMarker);
+  
+  // Reset to default view
+  map.setView([6.9271, 79.8612], 13);
+  
+  console.log('✅ Reset all layers and selection');
+}
+
+// ----- INITIALIZATION -----
+console.log("MDT Synthesizer Geohash Frontend loaded!");
+
+// Load all cells when page loads
+document.addEventListener('DOMContentLoaded', function() {
+  loadAllCells();
+  
+  // Auto-select first cell for convenience
+  setTimeout(() => {
+    if (cells.length > 0) {
+      selectCell(cells[0]); // This will now select S001 as the first cell
+    }
+  }, 1000);
+});
+</script>
+
+</body>
+</html>
